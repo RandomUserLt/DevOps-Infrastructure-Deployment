@@ -72,3 +72,5 @@ build/
 Thumbs.db
 Desktop.ini
 
+
+/backend/src/test/resources/import.sql
