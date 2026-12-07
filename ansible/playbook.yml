@@ -1,0 +1,148 @@
+- name: Deploy application on VM
+  hosts: vm
+  become: true
+
+  vars_files:
+    - vars_secrets.yml
+
+  vars:
+    registry_url: "registry.edu.forestier.re"
+
+    backend_image: "registry.edu.forestier.re/glory.mboudo_moundzalet/devops_glm:backend"
+    frontend_image: "registry.edu.forestier.re/glory.mboudo_moundzalet/devops_glm:frontend"
+    traefik_image: "traefik:v3.6"
+
+    frontend_domain: "glmboudomo.uca-devops.ovh"
+    backend_domain: "api.glmboudomo.uca-devops.ovh"
+
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install Docker package
+      apt:
+        name: docker.io
+        state: present
+
+    - name: Install MySQL client
+      apt:
+        name: mysql-client-core-8.0
+        state: present
+
+    - name: Start Docker service
+      service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Debug registry username
+      debug:
+        var: registry_username
+
+    - name: Debug registry password length
+      debug:
+        msg: "{{ registry_password | length }}"
+
+    - name: Login to Docker registry
+      community.docker.docker_login:
+        registry_url: "{{ registry_url }}"
+        username: "{{ registry_username }}"
+        password: "{{ registry_password }}"
+
+    - name: Pull backend image
+      community.docker.docker_image:
+        name: "{{ backend_image }}"
+        source: pull
+
+    - name: Pull frontend image
+      community.docker.docker_image:
+        name: "{{ frontend_image }}"
+        source: pull
+
+    - name: Pull Traefik image
+      community.docker.docker_image:
+        name: "{{ traefik_image }}"
+        source: pull
+
+    - name: Copy SQL dump to VM
+      copy:
+        src: files/dump_clever.sql
+        dest: /home/ubuntu/dump_clever.sql
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Check whether database already contains data
+      shell: |
+        mysql -N -s -h "{{ db_host }}" -P "{{ db_port }}" -u "{{ db_user }}" -p"{{ db_password }}" "{{ db_name }}" -e "SELECT COUNT(*) FROM apiart;"
+      register: apiart_count
+      changed_when: false
+      args:
+        executable: /bin/bash
+
+    - name: Create wrapped SQL import file
+      shell: |
+        {
+          echo "USE \`{{ db_name }}\`;"
+          echo "SET FOREIGN_KEY_CHECKS=0;"
+          cat /home/ubuntu/dump_clever.sql
+          echo "SET FOREIGN_KEY_CHECKS=1;"
+        } > /home/ubuntu/dump_wrapped.sql
+      when: apiart_count.stdout == "0"
+      args:
+        executable: /bin/bash
+
+    - name: Import SQL dump into Clever Cloud database if empty
+      shell: |
+        mysql -h "{{ db_host }}" -P "{{ db_port }}" -u "{{ db_user }}" -p"{{ db_password }}" "{{ db_name }}" < /home/ubuntu/dump_wrapped.sql
+      when: apiart_count.stdout == "0"
+      args:
+        executable: /bin/bash
+
+    - name: Run Traefik container
+      community.docker.docker_container:
+        name: traefik
+        image: "{{ traefik_image }}"
+        state: started
+        restart_policy: always
+        recreate: true
+        command:
+          - "--providers.docker=true"
+          - "--providers.docker.exposedbydefault=false"
+          - "--entrypoints.web.address=:80"
+          - "--api.dashboard=false"
+        published_ports:
+          - "80:80"
+        volumes:
+          - "/var/run/docker.sock:/var/run/docker.sock:ro"
+
+    - name: Run backend container
+      community.docker.docker_container:
+        name: backend
+        image: "{{ backend_image }}"
+        state: started
+        restart_policy: always
+        recreate: true
+        env:
+          SPRING_DATASOURCE_URL: "jdbc:mysql://{{ db_host }}:{{ db_port }}/{{ db_name }}"
+          SPRING_DATASOURCE_USERNAME: "{{ db_user }}"
+          SPRING_DATASOURCE_PASSWORD: "{{ db_password }}"
+        labels:
+          traefik.enable: "true"
+          traefik.http.routers.api.rule: "Host(`{{ backend_domain }}`)"
+          traefik.http.routers.api.entrypoints: "web"
+          traefik.http.services.api.loadbalancer.server.port: "8080"
+
+    - name: Run frontend container
+      community.docker.docker_container:
+        name: frontend
+        image: "{{ frontend_image }}"
+        state: started
+        restart_policy: always
+        recreate: true
+        labels:
+          traefik.enable: "true"
+          traefik.http.routers.front.rule: "Host(`{{ frontend_domain }}`)"
+          traefik.http.routers.front.entrypoints: "web"
+          traefik.http.services.front.loadbalancer.server.port: "80"

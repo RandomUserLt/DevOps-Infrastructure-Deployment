@@ -1,0 +1,74 @@
+opentofu/terraform.tfvars
+opentofu/*.tfstate
+opentofu/*.tfstate.backup
+ansible/vars_secrets.yml
+ansible/vars_secrets.yml
+*.tfvars
+
+# OpenTofu / Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+.terraformrc
+terraform.rc
+/opentofu/tofu
+/opentofu/tofu.exe
+
+# Database dumps
+*.sql
+*.dump
+*.bak
+
+# Ansible
+/ansible/inventory
+/ansible/inventory.ini
+/ansible/inventory.yml
+/ansible/inventory.yaml
+*.retry
+.vault_pass*
+vault_password*
+vault.yml
+vault.yaml
+
+# Secrets and credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+*credentials*
+*secrets.yml
+*secrets.yaml
+
+# Spring Boot
+application-prod.properties
+application-prod.yml
+application-local.properties
+application-local.yml
+
+# Build and dependencies
+node_modules/
+dist/
+target/
+build/
+.gradle/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Logs
+*.log
+
+# Windows
+Thumbs.db
+Desktop.ini
+

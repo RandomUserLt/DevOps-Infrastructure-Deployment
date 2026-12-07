@@ -1,0 +1,30 @@
+image: local_java8
+
+stages:
+    - build
+
+build_dev:
+    stage: build
+    only:
+        - develop
+        - master
+    script:
+        - mvn -U clean deploy sonar:sonar
+        
+build_prd:
+    stage: build
+    only:
+        - tags
+    script:
+        - mvn versions:set -DnewVersion=$CI_COMMIT_TAG
+        - mvn -U clean deploy sonar:sonar 
+        
+insight:
+    stage: build
+    except:
+        - develop
+        - master
+        - tags
+    script:
+        - mvn -U clean package sonar:sonar
+

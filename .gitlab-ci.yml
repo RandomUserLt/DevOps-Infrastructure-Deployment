@@ -1,0 +1,69 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  REGISTRY: registry.edu.forestier.re
+  REGISTRY_IMAGE: registry.edu.forestier.re/glory.mboudo_moundzalet/devops_glm
+
+build_backend:
+  image: registry.edu.forestier.re/infrastructure/images/docker:v1.0.0
+  stage: build
+  before_script:
+    - docker login $REGISTRY -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"
+  script:
+    - docker build -t "$REGISTRY_IMAGE:backend" ./backend
+    - docker push "$REGISTRY_IMAGE:backend"
+
+build_frontend:
+  image: registry.edu.forestier.re/infrastructure/images/docker:v1.0.0
+  stage: build
+  before_script:
+    - docker login $REGISTRY -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"
+  script:
+    - docker build -t "$REGISTRY_IMAGE:frontend" ./frontend
+    - docker push "$REGISTRY_IMAGE:frontend"
+
+deploy:
+  image: registry.edu.forestier.re/infrastructure/images/ansible:v1.0.0
+  stage: deploy
+  before_script:
+    - set -e
+    - apt-get update && apt-get install -y jq
+    - get_secrets.sh | sed -n '/^{/,$p' > secret.json
+    - echo "Validation du JSON..."
+    - jq -e . secret.json > /dev/null
+    - REGISTRY_USERNAME="$(jq -r '.data.data.registry_username // empty' secret.json)"
+    - REGISTRY_PASSWORD="$(jq -r '.data.data.registry_password // empty' secret.json)"
+    - DB_HOST="$(jq -r '.data.data.db_host // empty' secret.json)"
+    - DB_PORT="$(jq -r '.data.data.db_port // empty' secret.json)"
+    - DB_NAME="$(jq -r '.data.data.db_name // empty' secret.json)"
+    - DB_USER="$(jq -r '.data.data.db_user // empty' secret.json)"
+    - DB_PASSWORD="$(jq -r '.data.data.db_password // empty' secret.json)"
+    - test -n "$REGISTRY_USERNAME"
+    - test -n "$REGISTRY_PASSWORD"
+    - test -n "$DB_HOST"
+    - test -n "$DB_PORT"
+    - test -n "$DB_NAME"
+    - test -n "$DB_USER"
+    - test -n "$DB_PASSWORD"
+    - |
+      printf "registry_username: \"%s\"\n" "$REGISTRY_USERNAME" > ansible/vars_secrets.yml
+      printf "registry_password: \"%s\"\n" "$REGISTRY_PASSWORD" >> ansible/vars_secrets.yml
+      printf "db_host: \"%s\"\n" "$DB_HOST" >> ansible/vars_secrets.yml
+      printf "db_port: \"%s\"\n" "$DB_PORT" >> ansible/vars_secrets.yml
+      printf "db_name: \"%s\"\n" "$DB_NAME" >> ansible/vars_secrets.yml
+      printf "db_user: \"%s\"\n" "$DB_USER" >> ansible/vars_secrets.yml
+      printf "db_password: \"%s\"\n" "$DB_PASSWORD" >> ansible/vars_secrets.yml
+    - echo -e "\n" >> /key
+    - mkdir -p /root/.ssh
+    - cp /key /root/.ssh/id_rsa
+    - chmod 600 /root/.ssh/id_rsa
+    - ssh-keyscan -H glmboudomo.uca-devops.ovh >> /root/.ssh/known_hosts
+
+  script:
+    - cd ansible
+    - ansible-playbook -i inventory playbook.yml
+
+  only:
+    - main
